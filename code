@@ -1,0 +1,116 @@
+import os
+import tkinter as tk
+from tkinter import filedialog, messagebox
+from tkinter import ttk
+
+# File signatures for common file types
+FILE_SIGNATURES = {
+    "JPEG": b"\xFF\xD8\xFF",
+    "PNG": b"\x89\x50\x4E\x47",
+    "PDF": b"\x25\x50\x44\x46",
+    "ZIP": b"\x50\x4B\x03\x04",
+    "MP3": b"\x49\x44\x33",
+}
+
+class DataRecoveryTool:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Data Recovery Tool")
+        self.root.geometry("600x400")
+        self.root.configure(bg="black")  # Set black background
+
+        # GUI Elements
+        self.label = tk.Label(root, text="Select a directory to scan for deleted files:",
+                              font=("Consolas", 12), bg="black", fg="lime")
+        self.label.pack(pady=10)
+
+        self.dir_entry = tk.Entry(root, width=50, bg="black", fg="lime", insertbackground="lime")
+        self.dir_entry.pack(pady=5)
+        self.browse_button = tk.Button(root, text="Browse", command=self.browse_directory,
+                                       bg="black", fg="lime", font=("Consolas", 10),
+                                       activebackground="green", activeforeground="black")
+        self.browse_button.pack(pady=5)
+
+        self.scan_button = tk.Button(root, text="Scan for Deleted Files", command=self.scan_directory,
+                                     bg="black", fg="lime", font=("Consolas", 10),
+                                     activebackground="green", activeforeground="black")
+        self.scan_button.pack(pady=10)
+        self.progress = ttk.Progressbar(root, orient="horizontal", length=400, mode="determinate")
+        self.progress.pack(pady=10)
+        style = ttk.Style()
+        style.theme_use('default')
+        style.configure("TProgressbar", troughcolor="black", background="lime", bordercolor="black", lightcolor="green", darkcolor="black")
+        self.result_text = tk.Text(root, height=10, width=70, bg="black", fg="lime", insertbackground="lime")
+        self.result_text.pack(pady=10)
+        self.recover_button = tk.Button(root, text="Recover Selected Files", command=self.recover_files,
+                                        state=tk.DISABLED, bg="black", fg="lime", font=("Consolas", 10),
+                                        activebackground="green", activeforeground="black")
+        self.recover_button.pack(pady=10)
+        self.file_list = []
+
+    def browse_directory(self):
+        directory = filedialog.askdirectory()
+        if directory:
+            self.dir_entry.delete(0, tk.END)
+            self.dir_entry.insert(0, directory)
+    def scan_directory(self):
+        directory = self.dir_entry.get()
+        if not directory:
+            messagebox.showerror("Error", "Please select a directory to scan.")
+            return
+        self.file_list = []
+        self.result_text.delete(1.0, tk.END)
+        self.progress["value"] = 0
+        self.recover_button.config(state=tk.DISABLED)
+        try:
+            files_found = 0
+            total_size = sum(os.path.getsize(os.path.join(directory, f))
+                             for f in os.listdir(directory) if os.path.isfile(os.path.join(directory, f)))
+            processed_size = 0
+            for root_dir, _, files in os.walk(directory):
+                for file in files:
+                    file_path = os.path.join(root_dir, file)
+                    processed_size += os.path.getsize(file_path)
+                    self.progress["value"] = (processed_size / total_size) * 100
+                    self.root.update_idletasks()
+                    with open(file_path, "rb") as f:
+                        content = f.read()
+                        for file_type, signature in FILE_SIGNATURES.items():
+                            if content.startswith(signature):
+                                self.file_list.append((file_path, file_type))
+                                self.result_text.insert(tk.END, f"Found: {file_path} ({file_type})\n")
+                                files_found += 1
+                                break
+
+            if files_found > 0:
+                self.recover_button.config(state=tk.NORMAL)
+                messagebox.showinfo("Scan Complete", f"Found {files_found} recoverable files.")
+            else:
+                messagebox.showinfo("Scan Complete", "No recoverable files found.")
+        except Exception as e:
+            messagebox.showerror("Error", f"An error occurred: {str(e)}")
+
+    def recover_files(self):
+        if not self.file_list:
+            messagebox.showerror("Error", "No files to recover.")
+            return
+
+        recovery_dir = filedialog.askdirectory(title="Select a directory to save recovered files")
+        if not recovery_dir:
+            return
+
+        try:
+            for file_path, file_type in self.file_list:
+                file_name = os.path.basename(file_path)
+                recovery_path = os.path.join(recovery_dir, f"recovered_{file_name}")
+                with open(file_path, "rb") as src, open(recovery_path, "wb") as dest:
+                    dest.write(src.read())
+            messagebox.showinfo("Success", "Files recovered successfully!")
+        except Exception as e:
+            messagebox.showerror("Error", f"An error occurred: {str(e)}")
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = DataRecoveryTool(root)
+    root.mainloop()
+
