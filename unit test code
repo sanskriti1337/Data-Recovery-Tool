@@ -1,0 +1,100 @@
+import unittest
+import os
+import tkinter as tk
+from unittest.mock import patch, mock_open
+# ---------- Minimal Implementation of DataRecoveryTool ----------
+FILE_SIGNATURES = {
+    "JPEG": b"\xFF\xD8\xFF",
+    "PNG": b"\x89\x50\x4E\x47",
+    "PDF": b"\x25\x50\x44\x46"
+}
+class DataRecoveryTool:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Data Recovery Tool")
+        self.dir_entry = tk.Entry(self.root)
+        self.dir_entry.pack()
+        self.file_list = []
+    def browse_directory(self):
+        from tkinter import filedialog
+        directory = filedialog.askdirectory()
+        if directory:
+            self.dir_entry.delete(0, tk.END)
+            self.dir_entry.insert(0, directory)
+    def scan_directory(self):
+        path = self.dir_entry.get()
+        self.file_list.clear()
+        for dirpath, _, filenames in os.walk(path):
+            for fname in filenames:
+                full_path = os.path.join(dirpath, fname)
+                try:
+                    with open(full_path, 'rb') as f:
+                        sig = f.read(4)
+                        for filetype, signature in FILE_SIGNATURES.items():
+                            if sig.startswith(signature):
+                                self.file_list.append((full_path, filetype))
+                except Exception:
+                    continue
+    def recover_files(self):
+        from tkinter import filedialog
+        dest_dir = filedialog.askdirectory()
+        for idx, (fpath, ftype) in enumerate(self.file_list):
+            try:
+                with open(fpath, 'rb') as src:
+                    data = src.read()
+                file_ext = ftype.lower()
+                dest_path = os.path.join(dest_dir, f"recovered_file_{idx}.{file_ext}")
+                with open(dest_path, 'wb') as dst:
+                    dst.write(data)
+            except Exception:
+                continue
+# ---------- Unit Tests for DataRecoveryTool ----------
+
+class TestDataRecoveryTool(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()  # Prevent GUI display
+        self.app = DataRecoveryTool(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+    def test_gui_initialization(self):
+        """Test if the GUI initializes properly with the correct title."""
+        self.assertEqual(self.app.root.title(), "Data Recovery Tool")
+
+    @patch('tkinter.filedialog.askdirectory', return_value="/fake/directory")
+    def test_browse_directory(self, mock_filedialog):
+        """Test the browse functionality to ensure it updates the directory entry field."""
+        self.app.browse_directory()
+        self.assertEqual(self.app.dir_entry.get(), "/fake/directory")
+
+    @patch('os.walk')
+    def test_scan_directory_with_no_files(self, mock_walk):
+        """Test scanning when no recoverable files are present."""
+        mock_walk.return_value = [("/fake/directory", [], [])]  # No files
+        self.app.dir_entry.insert(0, "/fake/directory")
+        self.app.scan_directory()
+        self.assertEqual(len(self.app.file_list), 0)
+
+    @patch('os.walk')
+    @patch('builtins.open', new_callable=mock_open, read_data=b'\xFF\xD8\xFF')
+    def test_scan_directory_with_jpeg(self, mock_file, mock_walk):
+        """Test scanning and detecting a JPEG file based on signature."""
+        mock_walk.return_value = [("/fake/directory", [], ["image.jpg"])]
+        self.app.dir_entry.insert(0, "/fake/directory")
+        self.app.scan_directory()
+        self.assertEqual(len(self.app.file_list), 1)
+        self.assertEqual(self.app.file_list[0][1], "JPEG")
+
+    @patch('tkinter.filedialog.askdirectory', return_value="/fake/recovery")
+    @patch('builtins.open', new_callable=mock_open)
+    def test_recover_files(self, mock_file, mock_filedialog):
+        """Test recovering files by ensuring they are written to the recovery directory."""
+        self.app.file_list = [("/fake/directory/image.jpg", "JPEG")]
+        self.app.recover_files()
+        expected_path = os.path.join("/fake/recovery", "recovered_file_0.jpeg")
+        mock_file.assert_called_with(expected_path, "wb")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
